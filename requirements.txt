@@ -1,0 +1,26 @@
+# CUDA 12.4 wheels — matches the RTX 4050 (Ada). Drop the index URL for CPU-only.
+--extra-index-url https://download.pytorch.org/whl/cu124
+
+torch==2.5.1
+
+# Training stack
+transformers>=4.46,<5
+peft>=0.13
+trl>=0.12
+datasets>=3.0
+accelerate>=1.0
+bitsandbytes>=0.45          # 4-bit QLoRA; official Windows wheels from 0.43 onward
+sentencepiece
+protobuf
+
+# Baselines / experiment tracking
+anthropic>=0.40
+wandb>=0.18
+
+# Plumbing
+pyyaml
+tqdm
+rich
+
+# Dev
+pytest>=8.0

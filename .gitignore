@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Data and model artefacts — regenerate with scripts/, never commit
+data/raw/
+data/processed/
+outputs/
+checkpoints/
+*.safetensors
+*.bin
+*.gguf
+
+# Experiment tracking
+wandb/
+
+# Results are committed (they are the point of the repo), caches are not
+.cache/
+*.log
+
+# Secrets
+.env
