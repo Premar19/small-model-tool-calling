@@ -6,9 +6,12 @@ venv/
 *.egg-info/
 .pytest_cache/
 
-# Data and model artefacts — regenerate with scripts/, never commit
+# Data and model artefacts — regenerate with scripts/, never commit.
+# data/eval/ is derived from data/raw/ by scripts/build_eval.py and is ~8 MB;
+# committing it would also redistribute the upstream dataset.
 data/raw/
 data/processed/
+data/eval/
 outputs/
 checkpoints/
 *.safetensors

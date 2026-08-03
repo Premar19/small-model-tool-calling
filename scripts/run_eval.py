@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import random
 import sys
 from pathlib import Path
 
@@ -52,16 +53,26 @@ def main() -> int:
     parser.add_argument("--effort", help="Effort level for the API baseline")
     parser.add_argument("--no-quant", action="store_true", help="Load in bf16 instead of 4-bit")
     parser.add_argument("--max-new-tokens", type=int, default=512)
-    parser.add_argument("--limit", type=int, help="Evaluate only the first N examples")
+    parser.add_argument("--limit", type=int, help="Evaluate only N examples")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Shuffle seed applied before --limit. The dataset is ordered by split, so an "
+        "unshuffled --limit would sample a single category. 0 disables shuffling.",
+    )
     parser.add_argument("--out", default="outputs", help="Directory for records and summary")
     parser.add_argument("--tag", help="Run name; defaults to the generator's name")
     parser.add_argument("--dry-run", action="store_true", help="Load the data and exit without running a model")
     args = parser.parse_args()
 
     examples = list(read_jsonl(args.data))
+    total = len(examples)
+    if args.seed:
+        random.Random(args.seed).shuffle(examples)
     if args.limit:
         examples = examples[: args.limit]
-    print(f"loaded {len(examples)} examples from {args.data}")
+    print(f"loaded {len(examples)} of {total} examples from {args.data} (seed={args.seed})")
 
     if args.dry_run:
         by_category: dict[str, int] = {}
