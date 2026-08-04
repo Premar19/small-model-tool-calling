@@ -50,7 +50,8 @@ def main() -> int:
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--epochs", type=float, default=1.0)
     parser.add_argument("--max-length", type=int, default=1024)
-    parser.add_argument("--grad-accum", type=int, default=16)
+    parser.add_argument("--batch-size", type=int, default=2, help="Per-device batch; raise while VRAM allows")
+    parser.add_argument("--grad-accum", type=int, default=8, help="batch-size * grad-accum is the effective batch")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--report-to", default="none", help='"wandb" once a project is configured')
     args = parser.parse_args()
@@ -63,6 +64,7 @@ def main() -> int:
         learning_rate=args.lr,
         epochs=args.epochs,
         max_seq_length=args.max_length,
+        batch_size=args.batch_size,
         grad_accum=args.grad_accum,
         seed=args.seed,
         report_to=args.report_to,
@@ -84,7 +86,7 @@ def main() -> int:
     sft_config = SFTConfig(
         output_dir=args.out,
         num_train_epochs=args.epochs,
-        per_device_train_batch_size=config.batch_size,
+        per_device_train_batch_size=args.batch_size,
         gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.lr,
         lr_scheduler_type=config.lr_scheduler,
@@ -93,6 +95,9 @@ def main() -> int:
         max_length=args.max_length,  # TRL 1.x renamed this from max_seq_length
         completion_only_loss=True,  # loss on the answer, not the tool schemas
         packing=False,
+        # Token lengths span 283 (p50) to 801 (p95); batching similar lengths
+        # together keeps padding from dominating the compute at batch > 1.
+        group_by_length=True,
         bf16=True,
         optim="paged_adamw_8bit",  # pages to host RAM instead of OOMing
         gradient_checkpointing=True,

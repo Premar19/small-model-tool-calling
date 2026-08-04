@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from toolcall.data import glaive, xlam  # noqa: E402
 from toolcall.data.decontaminate import check, filter_leaked  # noqa: E402
+from toolcall.data.hard_negatives import donor_tools, generate  # noqa: E402
 from toolcall.data.schemas import Category, ToolCallExample, read_jsonl, write_jsonl  # noqa: E402
 
 # Only irrelevance is capped by default: at ~23% of the merged set, parallel
@@ -88,6 +89,13 @@ def main() -> int:
     parser.add_argument("--val-frac", type=float, default=0.02)
     parser.add_argument("--max-abstention", type=float, default=0.30)
     parser.add_argument(
+        "--hard-negative-frac",
+        type=float,
+        default=0.5,
+        help="Share of the abstention budget replaced by synthesised hard negatives. "
+        "The first fine-tune failed on difficulty, not quantity, of abstention data.",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=20000,
@@ -126,6 +134,28 @@ def main() -> int:
     examples, dropped = cap_categories(examples, caps, args.seed)
     if dropped:
         print(f"\nrebalanced: dropped {dropped}")
+
+    if args.hard_negative_frac > 0:
+        callable_examples = [e for e in examples if not e.is_abstention]
+        easy = [e for e in examples if e.is_abstention]
+
+        # Replace a share of the easy abstentions rather than adding on top, so
+        # the overall abstention budget stays where the cap put it.
+        n_hard = int(len(easy) * args.hard_negative_frac)
+        donors = donor_tools(callable_examples)
+        hard = generate(callable_examples, n_hard, donors, seed=args.seed)
+
+        kept_easy = easy[: len(easy) - len(hard)]
+        examples = callable_examples + kept_easy + hard
+        random.Random(args.seed).shuffle(examples)
+
+        print(
+            f"\nhard negatives: {len(hard)} synthesised (replacing easy abstentions); "
+            f"abstention mix now {len(kept_easy)} easy / {len(hard)} hard"
+        )
+        # A source example and its negative both remain in the set on purpose:
+        # same query, different tools, different correct answer. That contrast is
+        # what teaches the model to read the tool list rather than the query alone.
 
     if args.limit and len(examples) > args.limit:
         # Stratified: take the same proportion from each category rather than a
