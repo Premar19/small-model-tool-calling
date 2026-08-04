@@ -57,6 +57,7 @@ def score_generation(example: ToolCallExample, generation: Generation) -> EvalRe
         raw_output=generation.text,
         latency_s=generation.latency_s,
         output_tokens=generation.output_tokens,
+        input_tokens=generation.meta.get("input_tokens"),
     )
 
 

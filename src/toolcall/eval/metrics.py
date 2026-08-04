@@ -46,6 +46,7 @@ class EvalRecord:
     raw_output: str = ""
     latency_s: float | None = None
     output_tokens: int | None = None
+    input_tokens: int | None = None  # needed to price an API run rather than estimate it
     # Set when the *request* failed (API error, CUDA OOM). Such records are
     # reported but kept out of the accuracy denominator — an infrastructure
     # failure scored as a wrong answer is a quietly wrong number.
@@ -98,9 +99,15 @@ def aggregate(records: Sequence[EvalRecord]) -> dict[str, Any]:
         summary["latency_s_p50"] = ordered[len(ordered) // 2]
         summary["latency_s_p95"] = ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
 
-    tokens = [r.output_tokens for r in records if r.output_tokens is not None]
-    if tokens:
-        summary["output_tokens_mean"] = _mean(tokens)
+    out_tokens = [r.output_tokens for r in records if r.output_tokens is not None]
+    if out_tokens:
+        summary["output_tokens_mean"] = _mean(out_tokens)
+        summary["output_tokens_total"] = sum(out_tokens)
+
+    in_tokens = [r.input_tokens for r in records if r.input_tokens is not None]
+    if in_tokens:
+        summary["input_tokens_mean"] = _mean(in_tokens)
+        summary["input_tokens_total"] = sum(in_tokens)
 
     summary["by_category"] = {
         category.value: {

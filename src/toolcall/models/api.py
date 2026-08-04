@@ -22,6 +22,7 @@ indexing into it blind would crash the run partway through an eval sweep.
 
 from __future__ import annotations
 
+import re
 import time
 
 import anthropic
@@ -32,6 +33,47 @@ from toolcall.prompts import SYSTEM_PROMPT
 
 # Room for thinking plus the call itself — max_tokens caps their sum.
 DEFAULT_MAX_TOKENS = 8192
+
+# The API restricts tool names to this pattern. BFCL's do not comply: names like
+# `market_performance.get_data` and `train_ticket.buy` contain dots, and roughly
+# a third of the evaluation set offers at least one. Sent unmodified they return
+# a 400, and because failed requests are excluded from the denominator, the run
+# would have reported a clean-looking accuracy computed only over examples with
+# dot-free tool names — a biased subset, silently.
+_NAME_PATTERN = re.compile(r"[^a-zA-Z0-9_-]")
+_MAX_NAME_LEN = 128
+
+
+def sanitise_tool_names(tools) -> tuple[list[dict], dict[str, str]]:
+    """Render tools for the API, returning payloads and a name-reversal map.
+
+    The mapping must be reversible: predictions are scored against BFCL's
+    original dotted names, so every returned call is translated back before it
+    reaches the matcher. Collisions after substitution are resolved with a
+    numeric suffix so the map stays one-to-one.
+    """
+    payloads: list[dict] = []
+    reverse: dict[str, str] = {}
+    used: set[str] = set()
+
+    for tool in tools:
+        safe = _NAME_PATTERN.sub("_", tool.name)[:_MAX_NAME_LEN] or "tool"
+        base, counter = safe, 1
+        while safe in used:
+            counter += 1
+            suffix = f"_{counter}"
+            safe = f"{base[: _MAX_NAME_LEN - len(suffix)]}{suffix}"
+        used.add(safe)
+        reverse[safe] = tool.name
+        payloads.append(
+            {
+                "name": safe,
+                "description": tool.description,
+                "input_schema": tool.parameters or {"type": "object", "properties": {}},
+            }
+        )
+
+    return payloads, reverse
 
 
 class AnthropicGenerator:
@@ -52,20 +94,12 @@ class AnthropicGenerator:
         self.name = name or f"api:{model}"
 
     def generate(self, example: ToolCallExample) -> Generation:
+        tool_payloads, reverse_names = sanitise_tool_names(example.tools)
         kwargs = {
             "model": self.model,
             "max_tokens": self.max_tokens,
             "system": SYSTEM_PROMPT,
-            # The Messages API takes `input_schema`, not the OpenAI-style nested
-            # `parameters` that `Tool.to_openai()` produces.
-            "tools": [
-                {
-                    "name": t.name,
-                    "description": t.description,
-                    "input_schema": t.parameters or {"type": "object", "properties": {}},
-                }
-                for t in example.tools
-            ],
+            "tools": tool_payloads,
             "messages": [m for m in example.messages if m.get("role") != "system"],
         }
         if self.effort:
@@ -92,7 +126,9 @@ class AnthropicGenerator:
         texts: list[str] = []
         for block in response.content:
             if block.type == "tool_use":
-                calls.append(ToolCall(name=block.name, arguments=dict(block.input or {})))
+                # Translate back to the dataset's original name before scoring.
+                original = reverse_names.get(block.name, block.name)
+                calls.append(ToolCall(name=original, arguments=dict(block.input or {})))
             elif block.type == "text":
                 texts.append(block.text)
 
