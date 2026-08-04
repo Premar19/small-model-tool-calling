@@ -13,7 +13,7 @@ path it is evaluated on, so training and inference never disagree on format.
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Sequence
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -45,10 +45,14 @@ class HFGenerator:
         load_in_4bit: bool = True,
         max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
         name: str | None = None,
+        exemplars: Sequence[ToolCallExample] = (),
     ) -> None:
         self.model_id = model_id
         self.adapter_path = adapter_path
         self.max_new_tokens = max_new_tokens
+        # Fixed across the whole run: varying exemplars per example would make
+        # the comparison against other configurations meaningless.
+        self.exemplars = list(exemplars)
         self.name = name or (f"{model_id}+{adapter_path}" if adapter_path else model_id)
 
         self.tokenizer = AutoTokenizer.from_pretrained(model_id)
@@ -90,13 +94,13 @@ class HFGenerator:
     def build_prompt(self, example: ToolCallExample) -> str:
         if self.supports_tool_template:
             return self.tokenizer.apply_chat_template(
-                build_messages(example, style="chat_template"),
+                build_messages(example, style="chat_template", exemplars=self.exemplars),
                 tools=[t.to_openai() for t in example.tools],
                 add_generation_prompt=True,
                 tokenize=False,
             )
         return self.tokenizer.apply_chat_template(
-            build_messages(example, style="explicit"),
+            build_messages(example, style="explicit", exemplars=self.exemplars),
             add_generation_prompt=True,
             tokenize=False,
         )

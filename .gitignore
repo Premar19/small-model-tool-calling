@@ -6,12 +6,14 @@ venv/
 *.egg-info/
 .pytest_cache/
 
-# Data and model artefacts — regenerate with scripts/, never commit.
-# data/eval/ is derived from data/raw/ by scripts/build_eval.py and is ~8 MB;
-# committing it would also redistribute the upstream dataset.
-data/raw/
-data/processed/
-data/eval/
+# Data is ignored by default and allow-listed back in, rather than enumerating
+# directories to exclude — an enumeration silently fails to cover the next
+# directory someone adds, which is how 8 MB and then 37 MB of derived data got
+# committed by accident. Everything under data/ is rebuilt by scripts/ from
+# upstream sources; committing it would also redistribute those datasets.
+data/*
+!data/fixtures/
+!data/.gitkeep
 outputs/
 checkpoints/
 *.safetensors

@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from toolcall.data.schemas import read_jsonl  # noqa: E402
 from toolcall.eval.harness import evaluate_and_summarise  # noqa: E402
 from toolcall.eval.metrics import format_summary, write_records, write_summary  # noqa: E402
+from toolcall.prompts import select_exemplars  # noqa: E402
 
 
 def build_generator(args: argparse.Namespace):
@@ -36,11 +37,20 @@ def build_generator(args: argparse.Namespace):
 
     if not args.model_id:
         raise SystemExit("--model-id is required for --model local")
+
+    exemplars = []
+    if args.fewshot:
+        # Exemplars come from training data, never from the evaluation set.
+        pool = list(itertools.islice(read_jsonl(args.fewshot_source), 5000))
+        exemplars = select_exemplars(pool, args.fewshot, seed=args.seed or 0)
+        print(f"few-shot: {args.fewshot} exemplars ({[e.category.value for e in exemplars]})")
+
     return HFGenerator(
         model_id=args.model_id,
         adapter_path=args.adapter,
         load_in_4bit=not args.no_quant,
         max_new_tokens=args.max_new_tokens,
+        exemplars=exemplars,
     )
 
 
@@ -53,6 +63,12 @@ def main() -> int:
     parser.add_argument("--effort", help="Effort level for the API baseline")
     parser.add_argument("--no-quant", action="store_true", help="Load in bf16 instead of 4-bit")
     parser.add_argument("--max-new-tokens", type=int, default=512)
+    parser.add_argument("--fewshot", type=int, default=0, help="Number of few-shot exemplars (local models)")
+    parser.add_argument(
+        "--fewshot-source",
+        default="data/train/glaive.jsonl",
+        help="Where exemplars are drawn from. Must be training data, not the eval set.",
+    )
     parser.add_argument("--limit", type=int, help="Evaluate only N examples")
     parser.add_argument(
         "--seed",

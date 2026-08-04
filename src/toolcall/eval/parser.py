@@ -96,7 +96,7 @@ def _from_fenced(text: str) -> list[ToolCall]:
 def _from_loose_json(text: str) -> list[ToolCall]:
     """Balanced JSON objects/arrays anywhere in the text, including inside prose."""
     calls: list[ToolCall] = []
-    for candidate in _iter_balanced_spans(text):
+    for candidate in iter_balanced_spans(text):
         calls.extend(_calls_from_json_text(candidate))
     return calls
 
@@ -200,14 +200,14 @@ def _calls_from_payload(payload: Any) -> list[ToolCall]:
     return [ToolCall(name=name, arguments=raw_args if isinstance(raw_args, dict) else {})]
 
 
-def _iter_balanced_spans(text: str) -> Iterator[str]:
+def iter_balanced_spans(text: str) -> Iterator[str]:
     """Yield top-level balanced ``{...}`` / ``[...]`` spans, ignoring brackets in strings."""
-    for span, _start, _end in _iter_balanced_spans_with_pos(text):
+    for span, _start, _end in iter_balanced_spans_with_pos(text):
         yield span
 
 
-def _iter_balanced_spans_with_pos(text: str) -> Iterator[tuple[str, int, int]]:
-    """As `_iter_balanced_spans`, but also reporting each span's character range."""
+def iter_balanced_spans_with_pos(text: str) -> Iterator[tuple[str, int, int]]:
+    """As `iter_balanced_spans`, but also reporting each span's character range."""
     openers = {"{": "}", "[": "]"}
     depth = 0
     start = -1
@@ -256,7 +256,7 @@ def _iter_python_call_spans(text: str) -> Iterator[str]:
     """
     consumed: list[tuple[int, int]] = []
 
-    for span, start, end in _iter_balanced_spans_with_pos(text):
+    for span, start, end in iter_balanced_spans_with_pos(text):
         if span.startswith("[") and "(" in span:
             consumed.append((start, end))
             yield span

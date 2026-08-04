@@ -19,9 +19,10 @@ evaluation time, so training and inference never disagree on format.
 from __future__ import annotations
 
 import json
+import random
 from typing import Any, Sequence
 
-from toolcall.data.schemas import GoldCall, Tool, ToolCall, ToolCallExample
+from toolcall.data.schemas import Category, GoldCall, Tool, ToolCall, ToolCallExample
 
 SYSTEM_PROMPT = """You are a function-calling assistant. You are given a set of tools. \
 Decide whether any of them answer the user's request.
@@ -42,15 +43,75 @@ def render_tools(tools: Sequence[Tool]) -> str:
     return json.dumps([t.to_openai() for t in tools], indent=2, ensure_ascii=False)
 
 
-def build_messages(example: ToolCallExample, style: str = "explicit") -> list[dict[str, str]]:
+def select_exemplars(pool: Sequence[ToolCallExample], n: int, seed: int = 0) -> list[ToolCallExample]:
+    """Pick `n` few-shot exemplars covering as many categories as possible.
+
+    Stratified rather than random, and one of the slots is spent on an
+    abstention: without an example of declining, a few-shot prompt implicitly
+    teaches that every request warrants a call, which inflates the false-call
+    rate the baseline is meant to measure.
+
+    Exemplars must come from *training* data. Drawing them from the evaluation
+    set would leak gold answers into the prompt.
+    """
+    if n <= 0 or not pool:
+        return []
+
+    by_category: dict[Category, list[ToolCallExample]] = {}
+    for example in pool:
+        by_category.setdefault(example.category, []).append(example)
+
+    rng = random.Random(seed)
+    for bucket in by_category.values():
+        rng.shuffle(bucket)
+
+    # Round-robin over categories so coverage comes before quantity.
+    order = [c for c in Category if c in by_category]
+    chosen: list[ToolCallExample] = []
+    index = 0
+    while len(chosen) < n and order:
+        category = order[index % len(order)]
+        bucket = by_category[category]
+        if bucket:
+            chosen.append(bucket.pop())
+        else:
+            order.remove(category)
+            continue
+        index += 1
+
+    return chosen
+
+
+def build_messages(
+    example: ToolCallExample,
+    style: str = "explicit",
+    exemplars: Sequence[ToolCallExample] = (),
+) -> list[dict[str, str]]:
     """Build the chat messages for an example.
 
     With `style="chat_template"` the tools are omitted here and passed to the
     tokenizer separately; with `style="explicit"` they are inlined into a system
     turn. Any system turn already present in the example is preserved and the
     tool instructions are appended to it.
+
+    `exemplars` are rendered as completed user/assistant exchanges before the
+    real question — standard few-shot prompting. Their own tools are described
+    inline in the user turn, since the tool list belongs to the example under
+    test, not to the exemplars.
     """
     messages = [dict(m) for m in example.messages]
+
+    if exemplars:
+        shots: list[dict[str, str]] = []
+        for shot in exemplars:
+            shots.append(
+                {
+                    "role": "user",
+                    "content": f"Available tools:\n{render_tools(shot.tools)}\n\n{shot.user_query}",
+                }
+            )
+            shots.append({"role": "assistant", "content": render_target(shot.expected)})
+        messages = shots + messages
 
     if style == "chat_template":
         return messages
