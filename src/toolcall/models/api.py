@@ -28,8 +28,24 @@ import time
 import anthropic
 
 from toolcall.data.schemas import ToolCall, ToolCallExample
+from toolcall.eval.parser import ParseStatus, parse_tool_calls
 from toolcall.models.base import Generation
-from toolcall.prompts import SYSTEM_PROMPT
+
+# The local models are told to emit a JSON array, because they have no other
+# way to express a call. Sending that same instruction to the API is actively
+# harmful: Opus 5 follows it literally and writes the array as *text* instead of
+# using the native tool-use mechanism, so every correct answer arrives in a form
+# the generator does not read and scores as an abstention. Haiku 4.5 ignored the
+# instruction and called natively — the same prompt produced opposite behaviour
+# across two models, and the resulting comparison would have been meaningless.
+#
+# The API is therefore given the task and the abstention rule only, and left to
+# use tools the way it is designed to.
+API_SYSTEM_PROMPT = """You are a function-calling assistant. Use the provided tools when they can \
+answer the user's request.
+
+If no available tool can answer the request, or the request is outside what the tools can do, \
+reply with a short sentence saying so. Do not invent a tool and do not guess arguments."""
 
 # Room for thinking plus the call itself — max_tokens caps their sum.
 DEFAULT_MAX_TOKENS = 8192
@@ -98,7 +114,7 @@ class AnthropicGenerator:
         kwargs = {
             "model": self.model,
             "max_tokens": self.max_tokens,
-            "system": SYSTEM_PROMPT,
+            "system": API_SYSTEM_PROMPT,
             "tools": tool_payloads,
             "messages": [m for m in example.messages if m.get("role") != "system"],
         }
@@ -132,8 +148,21 @@ class AnthropicGenerator:
             elif block.type == "text":
                 texts.append(block.text)
 
+        text = "\n".join(texts)
+        if not calls and text.strip():
+            # Safety net: a model may still answer in prose despite native tools
+            # being available. Parsing it keeps a correct answer from being
+            # recorded as an abstention. Names come back sanitised, so they are
+            # mapped through the same reversal as native calls.
+            parsed = parse_tool_calls(text)
+            if parsed.status is ParseStatus.OK:
+                calls = [
+                    ToolCall(name=reverse_names.get(c.name, c.name), arguments=c.arguments)
+                    for c in parsed.calls
+                ]
+
         return Generation(
-            text="\n".join(texts),
+            text=text,
             calls=calls,
             latency_s=latency,
             output_tokens=response.usage.output_tokens,
