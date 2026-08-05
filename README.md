@@ -6,9 +6,10 @@ Fine-tuning a 1.5B/3B model to emit reliable structured tool calls on 6 GB of
 consumer VRAM, then asking the question the benchmark leaderboards don't: does a
 benchmark improvement actually make the *agent* more reliable?
 
-> **Status: evaluation harness built and tested. No results yet.** Every number
-> in this README is a placeholder until the runs are done. Nothing here is
-> claimed as measured.
+> **Status: first full experimental cycle complete.** All numbers below are
+> measured on 300 stratified BFCL examples (seed 42), identical across every
+> row. Ablations, the full 3,472-example run, and the serving benchmark are
+> still outstanding.
 
 ## Why this exists
 
@@ -23,15 +24,40 @@ benchmark delta and the downstream one.
 
 ## Results
 
-Not yet measured. The table below is the shape the results will take.
+300 stratified BFCL examples, seed 42, identical set for every row.
 
-| Model | AST accuracy (strict) | Malformed rate | False-call rate | p95 latency | $/1k calls |
-|---|---|---|---|---|---|
-| Qwen2.5-1.5B — zero-shot | — | — | — | — | — |
-| Qwen2.5-1.5B — few-shot | — | — | — | — | — |
-| Qwen2.5-1.5B — QLoRA *(ours)* | — | — | — | — | — |
-| Qwen2.5-3B — QLoRA *(ours)* | — | — | — | — | — |
-| Frontier API — native tool use | — | — | — | — | — |
+| Model | Overall | Callable | Abstain | Malformed | p50 | $/1k calls |
+|---|---|---|---|---|---|---|
+| Qwen2.5-1.5B zero-shot | 64.7% | 59.2% | 75.8% | 5.0% | 6.6s | — |
+| Qwen2.5-1.5B few-shot (3) | 62.7% | 52.2% | 83.8% | 4.3% | 4.3s | — |
+| Qwen2.5-1.5B QLoRA v1 | 50.3% | 66.2% | 18.2% | 1.3% | 6.3s | — |
+| **Qwen2.5-1.5B QLoRA v2** | **70.7%** | **70.1%** | **71.7%** | **1.0%** | 4.9s | — |
+| Claude Haiku 4.5 | 80.7% | 78.6% | 84.8% | 0.0% | 1.3s | $1.72 |
+| Claude Opus 5 | 80.3% | 79.1% | 82.8% | 0.0% | 3.1s | $8.75 |
+
+*Callable* excludes the irrelevance split. Local latencies are provisional —
+early runs were measured with other GPU load present and need re-taking.
+
+### Three findings
+
+**Fine-tuning improved capability and destroyed a safety behaviour, and the
+aggregate metric hid it.** v1 raised callable accuracy 59.2% → 66.2% and cut
+malformed output from 5.0% to 1.3%, while driving the false-call rate from 24%
+to 82%: on 57 of 99 irrelevance examples the base model correctly declined and
+the tuned model fired a call. Overall accuracy fell 14 points. The model got
+better at the task and worse at the job.
+
+**The cause was the difficulty of the abstention data, not its quantity.** The
+mix was already capped at 30% abstention, but 44% came from xLAM, which has no
+abstention examples at all, and every abstention came from Glaive, where
+refusals are obvious. Replacing half of them with synthesised near-misses —
+take a satisfiable request, remove the tool that satisfies it, keep the
+distractors — recovered abstention from 18.2% to 71.7% and pushed callable
+accuracy higher still, to 70.1%. One variable changed.
+
+**Paying more for a frontier model buys nothing on this task.** Opus 5 costs 5x
+Haiku 4.5 and scores no better (80.3% vs 80.7%), winning on `multiple` and
+losing on `parallel`.
 
 ## What gets measured, and why
 
