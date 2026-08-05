@@ -59,6 +59,42 @@ accuracy higher still, to 70.1%. One variable changed.
 Haiku 4.5 and scores no better (80.3% vs 80.7%), winning on `multiple` and
 losing on `parallel`.
 
+## LoRA ablation
+
+All four trained on identical data and seed, merged, and evaluated on the same
+300 examples.
+
+| Config | Overall | Callable | Abstain | Malformed | Params | Train |
+|---|---|---|---|---|---|---|
+| rank 8, all modules | 68.0% | 66.7% | 70.7% | 1.0% | 9.2M | 186m |
+| rank 16, all modules | 69.0% | 67.7% | 71.7% | 1.3% | 18.5M | 253m |
+| rank 64, all modules | 65.3% | 62.2% | 71.7% | 2.7% | 73.9M | 198m |
+| **rank 16, attention-only** | **69.3%** | 66.7% | **74.7%** | 1.0% | **4.4M** | **138m** |
+
+**Capacity did not help.** Rank 64 is worst on overall accuracy, callable
+accuracy and malformed rate despite 8x the parameters of rank 8, with a higher
+training loss to match (0.0362 vs 0.0322).
+
+**The smallest config matches the best.** Attention-only reaches 69.3% on 4.4M
+trainable parameters — 4.2x fewer than rank 16 all-modules, 17x fewer than rank
+64 — training in 138 minutes rather than 253.
+
+**The top three are statistically indistinguishable.** 68.0 / 69.0 / 69.3 at
+n=300 sit inside a roughly +/-5 point interval. The supportable claim is that
+performance is flat from rank 8 through rank 16 and attention-only loses
+nothing, not that attention-only wins. Confirming any ordering needs the full
+3,472-example set.
+
+**Rank is not a speed knob.** Rank 8 (186m) and rank 64 (198m) differ by 6%
+despite 8x the trainable parameters: cost is dominated by the frozen base model,
+not the adapter. Target modules do matter — attention-only is 45% faster than
+all-modules at the same rank.
+
+**One real trade-off.** Attention-only has the best abstention (74.7%, nearest
+the base model's 75.8%) and best `multiple` (68.0%), but the worst parallel
+calling (50.0% vs 57.9%). The MLP projections earn their place on multi-call
+outputs specifically.
+
 ## What gets measured, and why
 
 A single accuracy figure hides the failure modes that matter when a model drives
