@@ -19,6 +19,13 @@ $train = @("--train","data/train/mix_hn.jsonl","--val","data/train/mix_hn_val.js
            "--batch-size","4","--grad-accum","4","--report-to","wandb")
 $evalArgs = @("--data","data/eval/bfcl.jsonl","--model","local","--limit","300","--seed","42")
 
+# First, a cheap check that costs ~35 min: 4 exemplars gives one per category,
+# including abstention. The 3-shot run had to drop abstention (3 slots, 4
+# categories) and its abstention accuracy fell 83.8% -> 67.7% as a result. This
+# isolates whether the abstention exemplar is what carries that.
+Write-Output "===== EVAL few-shot 4 (one exemplar per category) ====="
+& $py scripts/run_eval.py @evalArgs --model-id "Qwen/Qwen2.5-1.5B-Instruct" --fewshot 4 --fewshot-source "data/train/mix_hn.jsonl" --tag "qwen1.5b-base-fewshot4-clean"
+
 $configs = @(
     @{ name = "r8";        rank = "8";  modules = "all" },
     @{ name = "r64";       rank = "64"; modules = "all" },
