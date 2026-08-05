@@ -41,6 +41,10 @@ from toolcall.prompts import build_messages, render_target
 # an assumption it makes.
 DEFAULT_TARGET_MODULES = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
 
+# Attention projections only — the cheaper, more common default. Whether the
+# MLP projections earn their extra parameters is measured, not assumed.
+ATTENTION_ONLY_MODULES = ("q_proj", "k_proj", "v_proj", "o_proj")
+
 
 @dataclass
 class TrainConfig:

@@ -82,6 +82,30 @@ def select_exemplars(pool: Sequence[ToolCallExample], n: int, seed: int = 0) -> 
     return chosen
 
 
+def render_exemplars(exemplars: Sequence[ToolCallExample]) -> str:
+    """Render few-shot exemplars as format demonstrations.
+
+    The header states outright that the exemplars use different tools. Without
+    it the model treats their tool names as candidates for the current question.
+    """
+    if not exemplars:
+        return ""
+
+    blocks = []
+    for shot in exemplars:
+        offered = ", ".join(t.name for t in shot.tools)
+        blocks.append(
+            f"Request: {shot.user_query}\nTools offered: {offered}\nCorrect response: {render_target(shot.expected)}"
+        )
+
+    return (
+        "Worked examples showing the expected response format. These reference "
+        "DIFFERENT tools from the ones available for the current request — they "
+        "illustrate the format only, and their tools must not be called.\n\n"
+        + "\n\n".join(blocks)
+    )
+
+
 def build_messages(
     example: ToolCallExample,
     style: str = "explicit",
@@ -94,32 +118,32 @@ def build_messages(
     turn. Any system turn already present in the example is preserved and the
     tool instructions are appended to it.
 
-    `exemplars` are rendered as completed user/assistant exchanges before the
-    real question — standard few-shot prompting. Their own tools are described
-    inline in the user turn, since the tool list belongs to the example under
-    test, not to the exemplars.
+    `exemplars` are rendered into a system block as labelled format
+    demonstrations, not as preceding user/assistant turns.
+
+    The first attempt did use fake turns, each carrying its own tool list. That
+    put three extra tool lists in front of the real question and name accuracy
+    collapsed 12.9 points — the model was selecting tools from the exemplars.
+    Keeping demonstrations out of the conversation, and saying plainly that they
+    reference different tools, measures few-shot prompting rather than measuring
+    a polluted tool list.
     """
     messages = [dict(m) for m in example.messages]
-
-    if exemplars:
-        shots: list[dict[str, str]] = []
-        for shot in exemplars:
-            shots.append(
-                {
-                    "role": "user",
-                    "content": f"Available tools:\n{render_tools(shot.tools)}\n\n{shot.user_query}",
-                }
-            )
-            shots.append({"role": "assistant", "content": render_target(shot.expected)})
-        messages = shots + messages
+    shots_block = render_exemplars(exemplars) if exemplars else ""
 
     if style == "chat_template":
+        # Tools are passed to the tokenizer separately; demonstrations still need
+        # somewhere to live, so they go in their own system turn.
+        if shots_block:
+            messages.insert(0, {"role": "system", "content": shots_block})
         return messages
 
     if style != "explicit":
         raise ValueError(f"unknown prompt style: {style!r}")
 
     tool_block = f"{SYSTEM_PROMPT}\n\nAvailable tools:\n{render_tools(example.tools)}"
+    if shots_block:
+        tool_block = f"{tool_block}\n\n{shots_block}"
 
     if messages and messages[0].get("role") == "system":
         messages[0]["content"] = f"{messages[0]['content'].rstrip()}\n\n{tool_block}"

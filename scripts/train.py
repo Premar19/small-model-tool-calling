@@ -23,7 +23,15 @@ from datasets import Dataset  # noqa: E402
 from trl import SFTConfig, SFTTrainer  # noqa: E402
 
 from toolcall.data.schemas import read_jsonl  # noqa: E402
-from toolcall.train import TrainConfig, format_example, load_model, load_tokenizer, supports_tool_template  # noqa: E402
+from toolcall.train import (  # noqa: E402
+    ATTENTION_ONLY_MODULES,
+    DEFAULT_TARGET_MODULES,
+    TrainConfig,
+    format_example,
+    load_model,
+    load_tokenizer,
+    supports_tool_template,
+)
 
 
 def build_dataset(path: str, tokenizer, supports_tools: bool, max_length: int) -> tuple[Dataset, int]:
@@ -52,6 +60,7 @@ def main() -> int:
     parser.add_argument("--max-length", type=int, default=1024)
     parser.add_argument("--batch-size", type=int, default=2, help="Per-device batch; raise while VRAM allows")
     parser.add_argument("--grad-accum", type=int, default=8, help="batch-size * grad-accum is the effective batch")
+    parser.add_argument("--attn-only", action="store_true", help="Target attention projections only, excluding MLP")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--report-to", default="none", help='"wandb" once a project is configured')
     args = parser.parse_args()
@@ -68,7 +77,10 @@ def main() -> int:
         grad_accum=args.grad_accum,
         seed=args.seed,
         report_to=args.report_to,
+        target_modules=ATTENTION_ONLY_MODULES if args.attn_only else DEFAULT_TARGET_MODULES,
     )
+
+    print(f"target modules: {', '.join(config.target_modules)}")
 
     tokenizer = load_tokenizer(config)
     supports_tools = supports_tool_template(tokenizer)
