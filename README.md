@@ -118,6 +118,37 @@ Failed requests — API errors, CUDA OOM — are counted separately and excluded
 from every rate. An infrastructure failure scored as a wrong answer is the
 fastest way to publish a number that is quietly wrong.
 
+## Lifecycle tracking
+
+Two tools, two jobs:
+
+- **Weights & Biases** — training telemetry: loss curves, eval loss, learning
+  rate, compared across the ablation runs.
+- **MLflow Model Registry** — a versioned record of every model produced, the
+  configuration that produced it, its metrics, and which version is promoted.
+
+```bash
+python scripts/register_models.py     # rebuilds the registry from outputs/ and checkpoints/
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+```
+
+Five registered versions, including the two that failed. `qlora-r16-v1` is kept
+with `status=superseded` and `defect=abstention-collapse`, and `qlora-r64` with
+`status=rejected` — a registry holding only successes cannot show why the next
+version exists.
+
+Promotion is by rule rather than by eye (`choose_champion`): highest accuracy
+among validated candidates, and where configurations sit within the evaluation's
+noise band, the smallest adapter wins. Adapter size is measured exactly; a
+1-point accuracy gap at n=300 is not. That currently promotes the attention-only
+config — 69.3% on 4.4M trainable parameters.
+
+Nothing in the registry is typed in by hand: every metric is read from the
+artefacts the runs wrote, so the registry cannot drift from the results.
+
+[MODEL_CARD.md](MODEL_CARD.md) documents intended use, out-of-scope use,
+limitations, known failure modes, data provenance and licence obligations.
+
 ## Layout
 
 ```
