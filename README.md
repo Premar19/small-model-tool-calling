@@ -95,6 +95,26 @@ the base model's 75.8%) and best `multiple` (68.0%), but the worst parallel
 calling (50.0% vs 57.9%). The MLP projections earn their place on multi-call
 outputs specifically.
 
+## Merged vs unmerged serving
+
+A LoRA adapter can be served unmerged (extra matmuls per targeted layer) or
+merged into the base weights. Both configurations were measured for both
+configs, so the trade-off is known rather than assumed.
+
+| Config | Unmerged | Merged | Merge penalty |
+|---|---|---|---|
+| rank 16, all modules | **70.7%** | 69.0% | -1.7 |
+| rank 16, attention-only | 69.3% | 69.3% | **0.0** |
+
+Merging re-quantises the combined weights to 4-bit at load, which rounds away
+adapter precision. That costs 1.7 points when the MLP projections are adapted
+and nothing measurable when only attention is — so attention-only gets the ~2.5x
+inference speedup for free, which is why it is the promoted deployment
+configuration despite not holding the highest number.
+
+**Best measured result: 70.7%** (rank 16, all modules, unmerged).
+**Promoted for deployment: attention-only** (4.4M parameters, no merge penalty).
+
 ## What gets measured, and why
 
 A single accuracy figure hides the failure modes that matter when a model drives

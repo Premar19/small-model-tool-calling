@@ -116,6 +116,28 @@ RUNS: list[ModelRun] = [
         tags={"status": "rejected", "ablation": "rank", "defect": "capacity-did-not-help"},
     ),
     ModelRun(
+        "qlora-r16-hardneg-unmerged",
+        "qwen1.5b-ft-r16-hn",
+        checkpoint="qwen1.5b-r16-hn",
+        notes=(
+            "Same adapter as qlora-r16-hardneg, served unmerged. Best measured result at "
+            "70.7%. Merging costs 1.7 points because merged weights are re-quantised to "
+            "4-bit at load, rounding away adapter precision."
+        ),
+        tags={"status": "validated", "serving": "unmerged", "fix": "hard-negatives"},
+    ),
+    ModelRun(
+        "qlora-r16-attn-unmerged",
+        "qwen1.5b-r16-attn-unmerged",
+        checkpoint="qwen1.5b-r16-attn",
+        notes=(
+            "Attention-only served unmerged: 69.3%, identical to merged. Unlike the "
+            "all-modules config it shows no merge penalty, so it gets the ~2.5x inference "
+            "speedup for free."
+        ),
+        tags={"status": "validated", "serving": "unmerged", "ablation": "target-modules"},
+    ),
+    ModelRun(
         "qlora-r16-attn",
         "qwen1.5b-r16-attn",
         checkpoint="qwen1.5b-r16-attn",
@@ -188,9 +210,14 @@ def choose_champion(scored: list[tuple[ModelRun, dict[str, float]]]) -> ModelRun
     """Pick the model to promote, by rule rather than by eye.
 
     Accuracy differences inside the noise band of a 300-example evaluation are
-    not real, so among configurations that are statistically tied with the best,
-    the smallest adapter wins. Size is measured exactly; a 1-point accuracy gap
-    at this sample size is not.
+    not real, so among configurations statistically tied with the best, the
+    decision falls to things measured exactly: adapter size first, then median
+    latency.
+
+    Latency is the second key because size alone cannot separate the same
+    adapter served merged and unmerged - identical parameters, identical
+    accuracy, but a 2.5x difference in inference time. Without it the rule
+    promoted the slower of two indistinguishable models.
     """
     eligible = [
         (r, m)
@@ -202,7 +229,13 @@ def choose_champion(scored: list[tuple[ModelRun, dict[str, float]]]) -> ModelRun
 
     best = max(m["ast_accuracy_strict"] for _, m in eligible)
     tied = [(r, m) for r, m in eligible if best - m["ast_accuracy_strict"] <= NOISE_BAND]
-    return min(tied, key=lambda pair: pair[1].get("trainable_params", float("inf")))[0]
+    return min(
+        tied,
+        key=lambda pair: (
+            pair[1].get("trainable_params", float("inf")),
+            pair[1].get("latency_s_p50", float("inf")),
+        ),
+    )[0]
 
 
 def main() -> int:
@@ -267,7 +300,7 @@ def main() -> int:
         client.set_registered_model_alias(REGISTERED_MODEL, "champion", version)
         client.set_model_version_tag(REGISTERED_MODEL, version, "promoted", "true")
         print(f"\npromoted: {champion.run_name} (v{version}) -> alias 'champion'")
-        print(f"rule: highest accuracy within {NOISE_BAND:.0%}, tie broken by smallest adapter")
+        print(f"rule: highest accuracy within {NOISE_BAND:.0%}, then smallest adapter, then lowest latency")
 
     print(f"\ntracking uri: {args.tracking_uri}")
     print(f"registered model: {REGISTERED_MODEL} ({len(versions)} versions)")
